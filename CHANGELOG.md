@@ -23,7 +23,8 @@ Display fixes after first flash on real Cardputer ADV hardware.
   in NVS and restored at boot.
 
 ### Verified
-- Flashed and confirmed working on a Cardputer ADV with a PN532 (RFID 2 unit).
+- Flashed on a Cardputer ADV; boot, menu, font and orientation confirmed on
+  the device. Tag read/write not yet verified on hardware.
 
 ## [0.1.0] - 2026-11-25
 Initial version.
