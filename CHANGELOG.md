@@ -10,8 +10,9 @@ All notable changes to this project are documented here. Format loosely follows
 - Support for the **M5Stack RFID 2** unit (WS1850S, MFRC522-family, I2C 0x28)
   with an in-tree driver (`mfrc522_i2c`). The reader is auto-detected at boot:
   RFID 2 first, then PN532. Scan, Classic dump/read/write and NTAG/Ultralight
-  page read are wired up for either reader (RFID 2 path compiles but is not
-  yet tested on hardware).
+  page read are wired up for either reader. On RFID 2 hardware, boot detection
+  and Scan are confirmed; dump, block read/write and page read are still to
+  be tested.
 - Scan screen shows SAK and ATQA when the reader reports them (RFID 2). Tag
   typing then uses SAK instead of the UID-length guess.
 
