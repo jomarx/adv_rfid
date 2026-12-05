@@ -6,6 +6,25 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+Display fixes after first flash on real Cardputer ADV hardware.
+
+### Changed
+- Larger, monospaced UI font (`AsciiFont8x16`, about 2x the old height);
+  every screen re-laid out on 16 px rows (6 content rows, 29 columns).
+- NTAG/Ultralight page view shows two pages per row (pages 0–9 on screen,
+  all 16 on serial). Long text such as the emulated URL wraps instead of
+  running off-screen.
+- Default display rotation is now `0`, which is upright on the ADV
+  (`1`/`3` render sideways, `2` upside down).
+
+### Added
+- `r` on the main menu rotates the screen 90° per press; the choice is saved
+  in NVS and restored at boot.
+
+### Verified
+- Flashed and confirmed working on a Cardputer ADV with a PN532 (RFID 2 unit).
+
 ## [0.1.0] - 2026-11-25
 Initial version.
 
