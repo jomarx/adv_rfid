@@ -1,5 +1,10 @@
 // ============================================================================
-//  nfc_tool.h  -  Thin wrapper over Adafruit_PN532 for 13.56 MHz work.
+//  nfc_tool.h  -  Reader wrapper for 13.56 MHz work.
+//
+//  Auto-detects one of two readers on the Grove I2C bus:
+//    - PN532 (via Adafruit_PN532), address 0x24 - read/write + emulation
+//    - MFRC522 family incl. the WS1850S in M5Stack's RFID 2 unit, address
+//      0x28 (own driver, mfrc522_i2c.h) - read/write only
 //
 //  Scope is deliberately ordinary NFC development: enumerate a tag, read its
 //  UID/SAK/ATQA, and read or write the data blocks of tags you own (MIFARE
@@ -11,11 +16,12 @@
 
 #include <Arduino.h>
 #include <Adafruit_PN532.h>
+#include "mfrc522_i2c.h"
 
 namespace nfc {
 
 // --- Wiring (M5Cardputer Grove port, HY2.0-4P) ------------------------------
-//   Change these if you wire the PN532 elsewhere. The Cardputer's Grove port
+//   Change these if you wire the reader elsewhere. The Cardputer's Grove port
 //   exposes G1 and G2; G2=SDA, G1=SCL is the usual convention.
 constexpr uint8_t PIN_SDA = 2;
 constexpr uint8_t PIN_SCL = 1;
@@ -34,6 +40,7 @@ struct TagInfo {
     uint8_t  uidLen  = 0;
     uint8_t  sak     = 0;
     uint16_t atqa    = 0;
+    bool     haveSak = false;   // true when the reader reported SAK/ATQA
     TagKind  kind    = TagKind::Unknown;
 };
 
@@ -47,11 +54,17 @@ class NfcTool {
 public:
     NfcTool();
 
-    // Bring the PN532 up on I2C. Returns false if the chip never answers
-    // (bad wiring, wrong address, dead module).
+    enum class Backend : uint8_t { None, Pn532, Rc522 };
+
+    // Bring the reader up on I2C: tries the RFID 2 / MFRC522 at 0x28, then a
+    // PN532. Returns false if neither answers (bad wiring, dead module).
     bool begin();
 
-    // Firmware version string reported by the PN532, e.g. "PN5 v1.6".
+    Backend backend() const { return _backend; }
+    // Only the PN532 can act as a card; the MFRC522 family cannot.
+    bool canEmulate() const { return _backend == Backend::Pn532; }
+
+    // Reader name + version, e.g. "PN532 v1.6" or "RFID2/MFRC522 v15".
     String versionString() const { return _version; }
     bool   ready() const { return _ready; }
 
@@ -97,11 +110,13 @@ public:
 
 private:
     Adafruit_PN532 _pn532;
+    Mfrc522I2C     _rc;
+    Backend        _backend = Backend::None;
     String  _version;
     String  _err;
     bool    _ready = false;
 
-    static TagKind classify(uint8_t sak, uint8_t uidLen);
+    static TagKind classify(uint8_t sak, uint8_t uidLen, bool haveSak);
 };
 
 // Format `len` bytes of `buf` as "AB CD EF ..". Handy for the display.

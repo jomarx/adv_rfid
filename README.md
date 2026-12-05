@@ -1,7 +1,8 @@
 # Cardputer NFC Tool
 
 A small, menu-driven **13.56 MHz NFC utility** for the **M5Stack Cardputer**
-(ESP32-S3), driving an external **PN532** reader over the Grove I2C port.
+(ESP32-S3). It drives either a **PN532** reader or an **M5Stack RFID 2** unit
+(MFRC522-family) over the Grove I2C port, and detects which one is plugged in.
 
 It's a pocket version of the `nfc-list` / `nfc-mfclassic` workflow for tags you
 own: identify a tag, dump MIFARE Classic sectors with the public default keys,
@@ -31,7 +32,7 @@ mirrored to the USB serial console so you can capture them on a PC.
 | **Read Classic block** | Auth + read a single block you choose |
 | **Write Classic block** | Auth + write 16 bytes you type in hex, with a confirm screen. Block 0 and sector trailers are blocked by default |
 | **Read NTAG/Ultralight** | Reads pages 0–15 of a 4-byte-page tag |
-| **Emulate NDEF tag** | Presents a Type 4 tag carrying a URL or text NDEF record you type in, so a phone tap reads it. Counts reads; `` ` `` stops |
+| **Emulate NDEF tag** *(PN532 only)* | Presents a Type 4 tag carrying a URL or text NDEF record you type in, so a phone tap reads it. Counts reads; `` ` `` stops |
 
 ### What emulation can and can't do
 
@@ -52,7 +53,9 @@ your own readers" lane.
 - **M5Stack Cardputer** — both boards are supported:
   - **Cardputer ADV** (Stamp-S3A, ESP32-S3FN8, 8 MB flash, no PSRAM) — the current model; build env `cardputer-adv` (default).
   - **Cardputer v1.1** (Stamp-S3, also ESP32-S3FN8) — the discontinued original; build env `cardputer-v11`.
-- **PN532 module** in **I2C mode** (set both DIP/solder-jumper switches to I2C)
+- **A reader**, either one:
+  - **PN532 module** in **I2C mode** (set both DIP/solder-jumper switches to I2C). This supports everything, including emulation.
+  - **M5Stack RFID 2 unit** (WS1850S, MFRC522-compatible, I2C 0x28). It plugs straight into the Grove port. It supports scanning, dumping and read/write, but **not emulation**, because the chip can't act as a card. Scan also shows the tag's SAK/ATQA, so tag typing is exact.
 
 Connect the PN532 to the Cardputer's Grove (HY2.0-4P) port:
 
@@ -106,14 +109,16 @@ adv_rfid/
 ├─ WIRING.md             full PN532 wiring guide + photos
 ├─ include/nfc_tool.h    PN532 wrapper API
 ├─ include/ndef.h        NDEF URI/text message builders (for emulation)
-├─ src/nfc_tool.cpp      wrapper impl (keys, auth, read, write, Type 4 emu)
+├─ include/mfrc522_i2c.h MFRC522 / RFID 2 I2C driver API
+├─ src/nfc_tool.cpp      reader wrapper: picks PN532 or RFID 2, keys, auth, read, write, Type 4 emu
+├─ src/mfrc522_i2c.cpp   MFRC522 / RFID 2 driver (select, Classic auth/read/write, Ultralight)
 ├─ src/main.cpp          Cardputer UI, menu, and the six actions
 └─ images/               photos referenced by WIRING.md
 ```
 
 ## Notes & limitations
 
-- **Tag typing** uses the UID-length heuristic (4-byte → Classic, 7-byte →
+- **Tag typing** on the RFID 2 uses the tag's SAK, so it's exact. On the PN532 it uses the UID-length heuristic (4-byte → Classic, 7-byte →
   Ultralight/NTAG) because stock `Adafruit_PN532` doesn't surface SAK/ATQA.
   A 7-byte Classic EV1 will be misread; add a "force mode" toggle if you need it.
 - **Default keys only.** `DEFAULT_KEYS[]` in `nfc_tool.cpp` holds the six public

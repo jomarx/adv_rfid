@@ -4,6 +4,11 @@ How to connect a PN532 13.56 MHz reader to the Cardputer's Grove port. This is
 the one thing the community docs don't cover cleanly, so it's worth getting
 exactly right.
 
+> **Using an M5Stack RFID 2 unit instead?** It plugs straight into the Grove
+> port with its own cable. There are no mode switches to set. The firmware
+> finds it automatically at I²C address 0x28. Skip to §5 if it isn't detected.
+> Note that the RFID 2 can read and write tags but can't emulate one.
+
 > **Verify against your own board before powering on.** The pin *functions*
 > below are from M5Stack's pinout; the physical Grove wire colours can vary by
 > cable batch. A 30-second continuity check with a multimeter beats a fried
@@ -108,7 +113,7 @@ Suggested shots:
 
 | Symptom | Likely cause / fix |
 |:--|:--|
-| `PN532 not found` at boot | Wrong I²C mode on the module; SDA/SCL swapped; no common GND; dead 5 V. Check the mode switch first. |
+| `No NFC reader found` at boot | Wrong I²C mode on the module; SDA/SCL swapped; no common GND; dead 5 V. Check the mode switch first. |
 | Found, but reads are flaky / intermittent | I²C over a long Grove ribbon is noisy. Use short jumper wires, drop `Wire.setClock()` (already 100 kHz), keep leads < 15 cm. |
 | UID reads but every sector is "locked" | Normal — the tag isn't using default keys. The dump only tries the six public factory keys. |
 | Serial dump shows nothing on USB-C | Make sure the ADV env built with `-DARDUINO_USB_CDC_ON_BOOT=1` (it does by default) and open the monitor at 115200. |

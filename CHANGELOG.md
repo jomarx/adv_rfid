@@ -6,6 +6,20 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Support for the **M5Stack RFID 2** unit (WS1850S, MFRC522-family, I2C 0x28)
+  with an in-tree driver (`mfrc522_i2c`). The reader is auto-detected at boot:
+  RFID 2 first, then PN532. Scan, Classic dump/read/write and NTAG/Ultralight
+  page read are wired up for either reader (RFID 2 path compiles but is not
+  yet tested on hardware).
+- Scan screen shows SAK and ATQA when the reader reports them (RFID 2). Tag
+  typing then uses SAK instead of the UID-length guess.
+
+### Changed
+- Emulation is PN532-only. With an RFID 2 the menu item explains that and
+  returns.
+- Boot error now reads `No NFC reader found (check I2C wiring)`.
+
 ## [0.1.1] - 2026-12-05
 Display fixes after first flash on real Cardputer ADV hardware.
 

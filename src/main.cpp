@@ -2,10 +2,10 @@
 //  Cardputer NFC Tool  -  main.cpp
 //
 //  A small menu-driven 13.56 MHz NFC utility for the M5Stack Cardputer with a
-//  PN532 reader on the Grove I2C port. Think of it as a pocket "nfc-list /
-//  nfc-mfclassic" for tags you own: read UID + type, dump MIFARE Classic
-//  sectors with default keys, write a single block, and read NTAG/Ultralight
-//  pages.
+//  PN532 or M5Stack RFID 2 (MFRC522-family) reader on the Grove I2C port.
+//  Think of it as a pocket "nfc-list / nfc-mfclassic" for tags you own: read
+//  UID + type, dump MIFARE Classic sectors with default keys, write a single
+//  block, and read NTAG/Ultralight pages.
 //
 //  Controls (Cardputer keyboard):
 //     ; .            move menu selection up / down
@@ -187,7 +187,12 @@ static void actScan() {
 
     header("Tag identity");
     line(0, COL_OK, "UID (" + String(tag.uidLen) + " bytes)");
-    lineWrap(1, COL_FG, hexBytes(tag.uid, tag.uidLen));
+    line(1, COL_FG, hexBytes(tag.uid, tag.uidLen));
+    if (tag.haveSak) {
+        char sa[24];
+        snprintf(sa, sizeof(sa), "SAK %02X  ATQA %04X", tag.sak, tag.atqa);
+        line(2, COL_DIM, sa);
+    }
     line(3, COL_DIM, "Type:");
     line(4, COL_FG, tagKindName(tag.kind));
     pauseMsg("read ok", COL_OK);
@@ -412,6 +417,13 @@ static bool enterText(const char* title, const char* label, String& out,
 }
 
 static void actEmulate() {
+    if (!reader.canEmulate()) {
+        header("Emulate NDEF tag");
+        lineWrap(0, COL_FG, "The RFID 2 / MFRC522 reader can't act as a card.", 2);
+        lineWrap(2, COL_DIM, "Emulation needs a PN532 module.", 2);
+        pauseMsg("not supported", COL_ERR);
+        return;
+    }
     static const char* kinds[] = {"URL (https://)", "Plain text"};
     int kind = runMenu("Emulate: payload", kinds, 2);
     if (kind < 0) return;
@@ -482,7 +494,7 @@ void setup() {
     applyRotation();
 
     header("Cardputer NFC");
-    line(0, COL_FG, "Starting PN532...");
+    line(0, COL_FG, "Looking for reader...");
     flush();
 
     if (!reader.begin()) {

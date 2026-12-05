@@ -1,5 +1,5 @@
 // ============================================================================
-//  nfc_tool.cpp  -  implementation of the PN532 wrapper.
+//  nfc_tool.cpp  -  reader wrapper: PN532 or MFRC522-family backend.
 // ============================================================================
 #include "nfc_tool.h"
 #include <Wire.h>
@@ -17,17 +17,31 @@ const uint8_t DEFAULT_KEYS[][6] = {
 };
 
 NfcTool::NfcTool()
-    : _pn532(PIN_IRQ, /*reset*/ 0xFF, &Wire) {}
+    : _pn532(PIN_IRQ, /*reset*/ 0xFF, &Wire), _rc(Wire) {}
 
 bool NfcTool::begin() {
     Wire.begin(PIN_SDA, PIN_SCL);
     Wire.setClock(100000);
+    _ready = false;
+    _backend = Backend::None;
 
+    // 1) MFRC522 family (M5Stack RFID 2 = WS1850S) at 0x28. A cheap probe
+    //    with a clear yes/no, so try it first.
+    if (_rc.begin(0x28)) {
+        char buf[24];
+        snprintf(buf, sizeof(buf), "RFID2/MFRC522 v%02X", _rc.version());
+        _version = buf;
+        _backend = Backend::Rc522;
+        _ready = true;
+        _err = "";
+        return true;
+    }
+
+    // 2) PN532 at 0x24.
     _pn532.begin();
     uint32_t v = _pn532.getFirmwareVersion();
     if (!v) {
-        _err = "PN532 not found (check I2C wiring)";
-        _ready = false;
+        _err = "No NFC reader found (check I2C wiring)";
         return false;
     }
 
@@ -39,17 +53,25 @@ bool NfcTool::begin() {
     // Retry-forever off, so poll() can time out and the UI stays responsive.
     _pn532.setPassiveActivationRetries(0x05);
     _pn532.SAMConfig();
+    _backend = Backend::Pn532;
     _ready = true;
     _err = "";
     return true;
 }
 
-TagKind NfcTool::classify(uint8_t sak, uint8_t uidLen) {
-    // Stock Adafruit_PN532 doesn't surface SAK/ATQA, so we fall back to the
-    // UID-length heuristic: Classic 1K/4K ship a 4-byte (single-size) UID,
-    // while Ultralight/NTAG use a 7-byte (double-size) UID. Not foolproof
-    // (7-byte Classic EV1 exists), so the UI lets you force a read mode.
-    (void)sak;
+TagKind NfcTool::classify(uint8_t sak, uint8_t uidLen, bool haveSak) {
+    if (haveSak) {
+        // SAK per NXP AN10833.
+        switch (sak & 0x7F) {
+            case 0x08: case 0x09: case 0x28: case 0x88: return TagKind::MifareClassic1K;
+            case 0x18: case 0x38: case 0x98:            return TagKind::MifareClassic4K;
+            case 0x00:                                  return TagKind::MifareUltralight;
+            default:                                    return TagKind::Unknown;
+        }
+    }
+    // Stock Adafruit_PN532 doesn't surface SAK/ATQA, so fall back to the
+    // UID-length heuristic: Classic 1K/4K ship a 4-byte UID, Ultralight/NTAG
+    // a 7-byte UID. Not foolproof (7-byte Classic EV1 exists).
     if (uidLen == 7) return TagKind::MifareUltralight;
     if (uidLen == 4) return TagKind::MifareClassic1K;
     return TagKind::Unknown;
@@ -60,25 +82,41 @@ bool NfcTool::poll(TagInfo& out, uint16_t timeoutMs) {
 
     uint8_t uid[10] = {0};
     uint8_t uidLen = 0;
+    uint16_t atqa = 0;
+    uint8_t sak = 0;
+    bool haveSak = false;
+    bool found = false;
 
-    bool found = _pn532.readPassiveTargetID(PN532_MIFARE_ISO14443A,
-                                            uid, &uidLen, timeoutMs);
+    if (_backend == Backend::Rc522) {
+        const uint32_t t0 = millis();
+        do {
+            found = _rc.select(uid, uidLen, atqa, sak);
+            if (!found) delay(5);
+        } while (!found && millis() - t0 < timeoutMs);
+        haveSak = found;
+    } else {
+        found = _pn532.readPassiveTargetID(PN532_MIFARE_ISO14443A,
+                                           uid, &uidLen, timeoutMs);
+    }
     if (!found) return false;
 
     out = TagInfo{};
     memcpy(out.uid, uid, uidLen);
-    out.uidLen = uidLen;
-
-    // Stock Adafruit_PN532 doesn't return SAK/ATQA; leave them 0 and
-    // classify from the UID length (see classify()).
-    out.sak  = 0;
-    out.atqa = 0;
-    out.kind = classify(out.sak, uidLen);
+    out.uidLen  = uidLen;
+    out.sak     = sak;
+    out.atqa    = atqa;
+    out.haveSak = haveSak;
+    out.kind    = classify(sak, uidLen, haveSak);
     return true;
 }
 
 bool NfcTool::auth(const TagInfo& tag, uint8_t block,
                    const uint8_t key[6], bool useKeyB) {
+    if (_backend == Backend::Rc522) {
+        // Auth uses the last 4 UID bytes (all of a 4-byte UID).
+        const uint8_t* uid4 = tag.uid + (tag.uidLen >= 4 ? tag.uidLen - 4 : 0);
+        return _rc.auth(useKeyB, block, key, uid4);
+    }
     return _pn532.mifareclassic_AuthenticateBlock(
         const_cast<uint8_t*>(tag.uid), tag.uidLen, block,
         useKeyB ? 1 : 0, const_cast<uint8_t*>(key));
@@ -103,41 +141,39 @@ bool NfcTool::authWithDefaults(const TagInfo& tag, uint8_t block,
 }
 
 bool NfcTool::readBlock(uint8_t block, uint8_t data[16]) {
-    if (!_pn532.mifareclassic_ReadDataBlock(block, data)) {
-        _err = "read failed @block " + String(block);
-        return false;
-    }
-    return true;
+    bool ok = (_backend == Backend::Rc522)
+                  ? _rc.read16(block, data)
+                  : _pn532.mifareclassic_ReadDataBlock(block, data);
+    if (!ok) _err = "read failed @block " + String(block);
+    return ok;
 }
 
 bool NfcTool::writeBlock(uint8_t block, const uint8_t data[16]) {
-    // Guard the manufacturer block and sector trailers from a casual write;
-    // the UI asks for an explicit confirm before clearing this guard.
-    if (!_pn532.mifareclassic_WriteDataBlock(block,
-                                             const_cast<uint8_t*>(data))) {
-        _err = "write failed @block " + String(block);
-        return false;
-    }
-    return true;
+    bool ok = (_backend == Backend::Rc522)
+                  ? _rc.write16(block, data)
+                  : _pn532.mifareclassic_WriteDataBlock(block,
+                                                        const_cast<uint8_t*>(data));
+    if (!ok) _err = "write failed @block " + String(block);
+    return ok;
 }
 
 bool NfcTool::readPage(uint8_t page, uint8_t data[4]) {
-    uint8_t buf[16];  // Ultralight read returns 4 pages; we keep the first.
-    if (!_pn532.mifareultralight_ReadPage(page, buf)) {
-        _err = "read failed @page " + String(page);
-        return false;
-    }
+    uint8_t buf[16];  // Ultralight READ returns 4 pages; we keep the first.
+    bool ok = (_backend == Backend::Rc522)
+                  ? _rc.read16(page, buf)
+                  : _pn532.mifareultralight_ReadPage(page, buf);
+    if (!ok) { _err = "read failed @page " + String(page); return false; }
     memcpy(data, buf, 4);
     return true;
 }
 
 bool NfcTool::writePage(uint8_t page, const uint8_t data[4]) {
-    if (!_pn532.mifareultralight_WritePage(page,
-                                           const_cast<uint8_t*>(data))) {
-        _err = "write failed @page " + String(page);
-        return false;
-    }
-    return true;
+    bool ok = (_backend == Backend::Rc522)
+                  ? _rc.write4(page, data)
+                  : _pn532.mifareultralight_WritePage(page,
+                                                      const_cast<uint8_t*>(data));
+    if (!ok) _err = "write failed @page " + String(page);
+    return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -165,6 +201,7 @@ const uint8_t NDEF_AID[7] = {0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x01};
 NfcTool::EmuResult NfcTool::emulateNdefOnce(const uint8_t* msg, uint16_t msgLen,
                                             bool readOnly) {
     if (!_ready) { _err = "reader not ready"; return EmuResult::Error; }
+    if (!canEmulate()) { _err = "Emulation needs a PN532 reader"; return EmuResult::Error; }
     if (msgLen == 0 || msgLen > 0xFFFE) { _err = "bad NDEF length"; return EmuResult::Error; }
 
     // --- build the two files ------------------------------------------------

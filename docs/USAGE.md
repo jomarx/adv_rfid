@@ -5,11 +5,13 @@ A walkthrough of every screen in the Cardputer NFC Tool. For wiring see
 
 ## Boot
 
-On power-up the firmware brings up the PN532 over I²C and shows one of:
+On power-up the firmware looks for a reader on the Grove I²C bus. It tries an
+M5Stack RFID 2 / MFRC522 at 0x28 first, then a PN532. It shows one of:
 
-- `PN5xx vX.Y` in green — reader found, you drop into the main menu after ~1 s.
-- `PN532 not found (check I2C wiring)` in red, with `SDA=G2 SCL=G1, 3V3, GND` —
-  the module didn't answer. Check the I²C mode switch and the Grove wiring
+- `RFID2/MFRC522 vXX` or `PN5xx vX.Y` in green — reader found. You drop into
+  the main menu after ~1 s.
+- `No NFC reader found (check I2C wiring)` in red, with `G2=SDA G1=SCL 5V GND`.
+  The module didn't answer. Check the I²C mode switch and the Grove wiring
   ([WIRING.md §5](../WIRING.md#5-troubleshooting)), then reset.
 
 ## Controls
@@ -89,6 +91,9 @@ Presents the Cardputer itself as a **Type 4 NDEF tag** a phone can tap to read.
    count. Each successful phone read bumps the counter and logs
    `NDEF served (read #n)` to serial.
 4. `` ` `` stops (it registers between reader sessions, not mid-tap).
+
+**Needs a PN532.** With an RFID 2 / MFRC522 reader this menu item just shows
+"not supported". That chip family can't act as a card.
 
 **Scope:** this is real NDEF tag presentation — the same trick a phone uses to
 share a link. It is *not* card cloning: the PN532 can't run MIFARE Crypto1 or

@@ -8,6 +8,9 @@ How the firmware is put together and how to extend it.
 platformio.ini        two build envs: cardputer-adv (default), cardputer-v11
 include/nfc_tool.h     PN532 wrapper API + TagInfo/TagKind + default keys
 include/ndef.h         header-only NDEF URI/text record builders
+include/mfrc522_i2c.h  MFRC522-family (RFID 2 / WS1850S) I2C driver API
+src/mfrc522_i2c.cpp    driver: WUPA + cascade select, Classic auth/read/write,
+                       Ultralight page write, software CRC_A
 src/nfc_tool.cpp       wrapper impl: begin, poll, Classic auth/read/write,
                        Ultralight pages, Type 4 NDEF emulation
 src/main.cpp           UI: sprite rendering, menu, numeric/hex/text entry,
@@ -35,10 +38,25 @@ link, that's the cause — pin a library that includes target mode, or `#ifdef`
 the feature out. Everything else (read/write/dump) uses only universally-present
 methods.
 
+## Reader backends
+
+`NfcTool::begin()` probes the bus and picks a backend:
+
+1. **Rc522**: an MFRC522-family chip at I2C 0x28, such as M5Stack's RFID 2
+   (WS1850S). It has a clean ACK/VersionReg probe, so it's tried first. It uses
+   the in-tree `Mfrc522I2C` driver, not a library.
+2. **Pn532**: `Adafruit_PN532` at 0x24.
+
+Every public `NfcTool` method branches on `_backend`, so `main.cpp` doesn't
+care which reader is present. The one exception is `canEmulate()`: only the
+PN532 can do target mode, and the UI checks it before opening the emulate
+screen.
+
 ## How tags are classified
 
 Stock `Adafruit_PN532::readPassiveTargetID()` returns only the UID, not SAK/ATQA,
-so `classify()` uses the UID-length heuristic: 4-byte → Classic, 7-byte →
+so on the PN532 `classify()` uses the UID-length heuristic (the RFID 2
+backend gets SAK during select and classifies from it exactly): 4-byte → Classic, 7-byte →
 Ultralight/NTAG. This misreads 7-byte Classic EV1. If you need exact typing,
 either upgrade to a library that surfaces SAK, or add a "force mode" toggle in
 the UI and pass the chosen `TagKind` into the read actions.
