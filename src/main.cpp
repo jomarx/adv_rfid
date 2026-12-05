@@ -27,8 +27,8 @@ using nfc::tagKindName;
 // ---- display settings ------------------------------------------------------
 // Display rotation 0-3 (90 degrees per step). The `r` key on the main menu
 // steps through all four and saves the choice, so this is only the first-boot
-// default. On the ADV, 1 and 3 came out sideways.
-static constexpr uint8_t DEFAULT_ROTATION = 2;
+// default. On the ADV, 0 is upright (1/3 sideways, 2 upside down).
+static constexpr uint8_t DEFAULT_ROTATION = 0;
 
 // Monospaced 8x16 font: 30 columns x 6 content rows on the 240x135 screen.
 // Monospace keeps hex dumps aligned. To go bigger, raise TEXT_SCALE (2 = 16x32,
@@ -109,7 +109,7 @@ static void applyRotation() {
 static void flipRotation() {
     rotation = (rotation + 1) % 4;
     applyRotation();
-    prefs.putUChar("rot2", rotation);
+    prefs.putUChar("rotv3", rotation);
 }
 
 // Wait until a key is pressed, return the first character (0 if only modifier).
@@ -475,9 +475,9 @@ void setup() {
     Serial.begin(115200);
 
     prefs.begin("cnfc", false);
-    // "rot2" (not the old "rot" key) so boards that saved a sideways 1/3
-    // pick up the new default.
-    rotation = prefs.getUChar("rot2", DEFAULT_ROTATION);
+    // New NVS key so a board that saved an earlier wrong rotation
+    // picks up the new default.
+    rotation = prefs.getUChar("rotv3", DEFAULT_ROTATION);
     if (rotation > 3) rotation = DEFAULT_ROTATION;
     applyRotation();
 
