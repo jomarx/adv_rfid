@@ -100,7 +100,7 @@ with ADV support), `M5Unified`, `Adafruit PN532`, and `Adafruit BusIO`.
 ## Project layout
 
 ```
-cardputer-nfc/
+adv_rfid/
 ├─ platformio.ini        board + library deps (ADV + v1.1 envs)
 ├─ WIRING.md             full PN532 wiring guide + photos
 ├─ include/nfc_tool.h    PN532 wrapper API
