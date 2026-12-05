@@ -95,7 +95,7 @@ with ADV support), `M5Unified`, `Adafruit PN532`, and `Adafruit BusIO`.
 - `;` / `.`  — move menu selection up / down
 - `Enter` — select
 - `` ` `` — back / cancel
-- `r` (main menu) — flip the screen 180°; the choice is saved across reboots
+- `r` (main menu) — rotate the screen 90° per press; the choice is saved across reboots
 - Per-action prompts cover the rest (digit entry, `y` to confirm a write).
 
 ## Project layout

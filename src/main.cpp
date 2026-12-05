@@ -11,7 +11,7 @@
 //     ; .            move menu selection up / down
 //     Enter          select
 //     `              back to main menu
-//     r              (main menu) flip the screen 180 degrees, remembered
+//     r              (main menu) rotate the screen 90 degrees, remembered
 //  On-screen prompts cover the per-action keys (e.g. confirm a write).
 // ============================================================================
 #include <M5Cardputer.h>
@@ -25,10 +25,10 @@ using nfc::hexBytes;
 using nfc::tagKindName;
 
 // ---- display settings ------------------------------------------------------
-// Landscape is rotation 1 or 3 (180 degrees apart). The `r` key on the main
-// menu flips between them and saves the choice, so this is only the first-boot
-// default.
-static constexpr uint8_t DEFAULT_ROTATION = 3;
+// Display rotation 0-3 (90 degrees per step). The `r` key on the main menu
+// steps through all four and saves the choice, so this is only the first-boot
+// default. On the ADV, 1 and 3 came out sideways.
+static constexpr uint8_t DEFAULT_ROTATION = 2;
 
 // Monospaced 8x16 font: 30 columns x 6 content rows on the 240x135 screen.
 // Monospace keeps hex dumps aligned. To go bigger, raise TEXT_SCALE (2 = 16x32,
@@ -92,12 +92,24 @@ static void header(const char* title) {
 
 static void flush() { canvas.pushSprite(0, 0); }
 
-static void applyRotation() { M5Cardputer.Display.setRotation(rotation); }
+// Set the panel rotation and (re)build the sprite to match the new
+// width/height, since a 90-degree step swaps them.
+static void applyRotation() {
+    M5Cardputer.Display.setRotation(rotation);
+    M5Cardputer.Display.fillScreen(COL_BG);
+    canvas.deleteSprite();
+    canvas.setColorDepth(16);
+    canvas.createSprite(M5Cardputer.Display.width(),
+                        M5Cardputer.Display.height());
+    canvas.setFont(UI_FONT);
+    canvas.setTextSize(TEXT_SCALE);
+    canvas.setTextWrap(false);
+}
 
 static void flipRotation() {
-    rotation = (rotation == 1) ? 3 : 1;
+    rotation = (rotation + 1) % 4;
     applyRotation();
-    prefs.putUChar("rot", rotation);
+    prefs.putUChar("rot2", rotation);
 }
 
 // Wait until a key is pressed, return the first character (0 if only modifier).
@@ -124,7 +136,7 @@ static int runMenu(const char* title, const char* const* items, int n,
         for (int i = 0; i < n && i < 6; ++i)
             line(i, i == sel ? COL_HILITE : COL_FG,
                  String(i == sel ? "> " : "  ") + items[i]);
-        footer(allowFlip ? ";/. move Enter ok r flip" : ";/. move Enter ok ` back");
+        footer(allowFlip ? ";/. move Enter ok r rot" : ";/. move Enter ok ` back");
         flush();
 
         char k = waitKey();
@@ -463,16 +475,11 @@ void setup() {
     Serial.begin(115200);
 
     prefs.begin("cnfc", false);
-    rotation = prefs.getUChar("rot", DEFAULT_ROTATION);
-    if (rotation != 1 && rotation != 3) rotation = DEFAULT_ROTATION;
+    // "rot2" (not the old "rot" key) so boards that saved a sideways 1/3
+    // pick up the new default.
+    rotation = prefs.getUChar("rot2", DEFAULT_ROTATION);
+    if (rotation > 3) rotation = DEFAULT_ROTATION;
     applyRotation();
-
-    canvas.setColorDepth(16);
-    canvas.createSprite(M5Cardputer.Display.width(),
-                        M5Cardputer.Display.height());
-    canvas.setFont(UI_FONT);
-    canvas.setTextSize(TEXT_SCALE);
-    canvas.setTextWrap(false);
 
     header("Cardputer NFC");
     line(0, COL_FG, "Starting PN532...");
